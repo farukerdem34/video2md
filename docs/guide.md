@@ -117,6 +117,51 @@ transcribe(path, start_seconds=600, end_seconds=1200)
 Segment timestamps are returned in absolute seconds. VAD filtering is on by
 default. Prefer `submit_transcription` + `get_job_status` for very long files.
 
+## Live transcription (macOS)
+
+`video2md live` records the Mac's system audio with a bundled ScreenCaptureKit helper and appends a
+transcript while a meeting or lecture plays. It is a CLI mode; it does not change the MCP tools.
+
+Requirements: macOS 13+, Xcode Command Line Tools (`swiftc`), and Screen Recording permission for
+the terminal/agent app. The helper is compiled once into `$VIDEO2MD_CACHE_DIR` (default
+`~/.cache/video2md`).
+
+```bash
+video2md live --out transcript.md --language tr --model small
+```
+
+Options:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--out` | `transcript.md` | Transcript markdown path |
+| `--model` | `$VIDEO2MD_MODEL` or `small` | faster-whisper model size |
+| `--language` | `tr` | ISO code, or `auto` to detect and pin after the first confident window |
+| `--window` | `10` | Transcription window, seconds |
+| `--overlap` | `2` | Overlap between windows, seconds |
+| `--device` | `cpu` | `cpu` or `mps` (Metal is experimental; CPU int8 is the default) |
+| `--compute-type` | `int8` | ctranslate2 compute type |
+
+Transcript format (append-only; each run adds a new session):
+
+```markdown
+# Live transcript
+
+## Session 2026-12-01T19:05:30+03:00
+
+- [00:00:00] Merhaba, bugün...
+- [00:00:07] İlk olarak...
+
+_(session ended 2026-12-01T20:03:11+03:00, captured 00:57:43)_
+```
+
+Timestamps are elapsed captured-audio time, not wall clock. A word at a window seam may be dropped
+(segment-level dedupe). On permission denial the helper exits 2 and no transcript is created.
+
+Notes are agent-side: the `live-notes` skill tracks the last covered line with
+`<!-- video2md-live: session=<ISO> through=<HH:MM:SS> -->`, then appends only newer content to the
+notes file the user names (default `notes.md`). The recorder never reads or writes notes.
+
 ## Environment variables
 
 - `VIDEO2MD_BACKEND` — `auto`/`mlx-whisper`/`faster-whisper`/`whisper-cpp`/`openai` (default: `auto`).

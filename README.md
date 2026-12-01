@@ -43,6 +43,26 @@ opencode plugin add farukerdem34/video2md
 
 This registers the `video2md` MCP server plus skills, commands, and agents. Or open the repo in OpenCode and the `.opencode/` bundle loads automatically.
 
+## Live transcription (macOS)
+
+`video2md live` captures system audio (a Zoom/Meet/Teams call) and appends a timestamped transcript
+to `transcript.md` while the meeting runs. This is a CLI mode, not an MCP tool.
+
+Requirements: macOS 13+, Xcode Command Line Tools (`xcode-select --install`), and Screen Recording
+permission for your terminal/agent app.
+
+```bash
+uv run video2md live --out transcript.md --language tr --model small
+```
+
+The first run compiles a small ScreenCaptureKit helper (~10–30 s) and may download the model
+(~500 MB). Press Ctrl-C to stop; the transcript ends with a session footer.
+
+On-demand notes: run the recorder in the background, then ask your agent to "update notes to
+`notes.md` using Obsidian callouts". The `live-notes` skill reads only new transcript lines and
+appends to the notes file without clobbering existing content. In Claude Code,
+`/video2md:live [transcript.md] [notes.md]` starts a session.
+
 ## Documentation
 
 - English detailed guide: [docs/guide.md](docs/guide.md)

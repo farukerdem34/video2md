@@ -118,6 +118,53 @@ Segment zaman damgaları mutlak saniye cinsindendir. VAD filtreleme varsayılan
 olarak açıktır. Çok uzun dosyalar için `submit_transcription` + `get_job_status`
 tercih edin.
 
+## Canlı transkripsiyon (macOS)
+
+`video2md live`, paketlenmiş ScreenCaptureKit yardımcısıyla Mac'in sistem sesini kaydeder ve bir
+toplantı/ders oynarken transkripti dosyaya ekler. Bu bir CLI modudur; MCP araçlarını değiştirmez.
+
+Gereksinimler: macOS 13+, Xcode Command Line Tools (`swiftc`) ve terminal/ajan uygulaması için
+Ekran Kaydı izni. Yardımcı bir kez `$VIDEO2MD_CACHE_DIR` (varsayılan `~/.cache/video2md`) içine
+derlenir.
+
+```bash
+video2md live --out transcript.md --language tr --model small
+```
+
+Seçenekler:
+
+| Bayrak | Varsayılan | Anlamı |
+|---|---|---|
+| `--out` | `transcript.md` | Transkript markdown yolu |
+| `--model` | `$VIDEO2MD_MODEL` veya `small` | faster-whisper model boyutu |
+| `--language` | `tr` | ISO kodu; `auto` ilk güvenilir pencereden sonra dili sabitler |
+| `--window` | `10` | Transkripsiyon penceresi, saniye |
+| `--overlap` | `2` | Pencereler arası örtüşme, saniye |
+| `--device` | `cpu` | `cpu` veya `mps` (Metal deneysel; varsayılan CPU int8) |
+| `--compute-type` | `int8` | ctranslate2 hesaplama türü |
+
+Transkript biçimi (yalnızca ekleme; her çalıştırma yeni bir oturum ekler):
+
+```markdown
+# Live transcript
+
+## Session 2026-12-01T19:05:30+03:00
+
+- [00:00:00] Merhaba, bugün...
+- [00:00:07] İlk olarak...
+
+_(session ended 2026-12-01T20:03:11+03:00, captured 00:57:43)_
+```
+
+Zaman damgaları duvar saati değil, yakalanan sesin geçen süresidir. Pencere birleşiminde bir kelime
+kaybolabilir (segment düzeyinde tekilleştirme). İzin reddedilirse yardımcı 2 ile çıkar ve transkript
+oluşturulmaz.
+
+Notlar ajan tarafındadır: `live-notes` skill'i son kapsanan satırı
+`<!-- video2md-live: session=<ISO> through=<HH:MM:SS> -->` ile izler ve yalnızca yeni içeriği
+kullanıcının belirttiği not dosyasına (varsayılan `notes.md`) ekler. Kaydedici notları hiç okumaz
+ve yazmaz.
+
 ## Ortam değişkenleri
 
 - `VIDEO2MD_BACKEND` — `auto`/`mlx-whisper`/`faster-whisper`/`whisper-cpp`/`openai` (varsayılan: `auto`).

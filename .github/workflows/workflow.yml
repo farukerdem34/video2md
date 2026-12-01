@@ -34,6 +34,7 @@ jobs:
           names = zipfile.ZipFile(whl).namelist()
           assert any("templates/report.md" in n for n in names), "report.md missing from wheel"
           assert any("templates/report.tex" in n for n in names), "report.tex missing from wheel"
+          assert any("video2md/helpers/sck_audio.swift" in n for n in names), "helpers/sck_audio.swift missing from wheel"
           print("OK:", whl)
           PY
       - uses: actions/upload-artifact@v4

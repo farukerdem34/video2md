@@ -43,6 +43,26 @@ opencode plugin add farukerdem34/video2md
 
 Bu komut `video2md` MCP sunucusunu ve skills, commands, agents'ı kaydeder. Ya da depoyu OpenCode'da açın; `.opencode/` paketi otomatik yüklenir.
 
+## Canlı transkripsiyon (macOS)
+
+`video2md live`, sistem sesini (Zoom/Meet/Teams görüşmesi) yakalar ve toplantı sürerken
+`transcript.md` dosyasına zaman damgalı transkript ekler. Bu bir CLI modudur, MCP aracı değildir.
+
+Gereksinimler: macOS 13+, Xcode Command Line Tools (`xcode-select --install`) ve terminal/ajan
+uygulamanız için Ekran Kaydı izni.
+
+```bash
+uv run video2md live --out transcript.md --language tr --model small
+```
+
+İlk çalıştırma küçük bir ScreenCaptureKit yardımcısını derler (~10–30 sn) ve modeli indirebilir
+(~500 MB). Durdurmak için Ctrl-C; transkript bir oturum kapanış satırıyla biter.
+
+İsteğe bağlı notlar: kaydediciyi arka planda çalıştırın, sonra ajanınızdan "notları `notes.md`
+dosyasına Obsidian callout'ları ile güncelle" isteyin. `live-notes` skill'i yalnızca yeni transkript
+satırlarını okur ve mevcut notları ezmeden dosyaya ekler. Claude Code'da
+`/video2md:live [transcript.md] [notes.md]` bir oturum başlatır.
+
 ## Belgeler
 
 - İngilizce detaylı rehber: [docs/guide.md](docs/guide.md)

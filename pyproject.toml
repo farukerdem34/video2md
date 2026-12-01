@@ -13,6 +13,7 @@ authors = [{ name = "video2md" }]
 dependencies = [
     "mcp>=2.3,<3",
     "faster-whisper>=1.2",
+    "numpy>=1.24",
 ]
 
 [project.optional-dependencies]
@@ -30,7 +31,7 @@ video2md = "video2md.__main__:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/video2md"]
-artifacts = ["src/video2md/templates/*"]
+artifacts = ["src/video2md/templates/*", "src/video2md/helpers/*"]
 
 [tool.hatch.build.targets.sdist]
 include = ["src/video2md", "templates", "prompts"]

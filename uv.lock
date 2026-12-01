@@ -2793,6 +2793,9 @@ source = { editable = "." }
 dependencies = [
     { name = "faster-whisper" },
     { name = "mcp" },
+    { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
 
 [package.optional-dependencies]
@@ -2816,6 +2819,7 @@ requires-dist = [
     { name = "faster-whisper", specifier = ">=1.2" },
     { name = "mcp", specifier = ">=2.3,<3" },
     { name = "mlx-whisper", marker = "extra == 'mlx'", specifier = ">=0.4" },
+    { name = "numpy", specifier = ">=1.24" },
     { name = "openai", marker = "extra == 'openai'", specifier = ">=1.0" },
     { name = "pywhispercpp", marker = "extra == 'whispercpp'", specifier = ">=1.0" },
 ]
