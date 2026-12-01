@@ -1,5 +1,5 @@
 from pathlib import Path
-from video2md.slides import process_slide, process_slides
+from video2md.slides import process_slide, process_slides, save_slides_markdown, format_timestamp
 
 
 def test_process_slide_returns_markdown(tmp_path):
@@ -52,3 +52,32 @@ def test_process_slides_full_pipeline(tmp_path):
     # Real slides with actual content will be detected properly
     assert len(slides) >= 1  # At least 1 slide detected
     assert all(isinstance(ts, float) and isinstance(md, str) for ts, md in slides)
+
+
+def test_save_slides_markdown_creates_file(tmp_path):
+    """Write slides to markdown file with proper format."""
+    slides = [
+        (0.0, "# Title Slide\n\nWelcome to the presentation"),
+        (300.0, "## Architecture\n\nDiagram showing three components"),
+        (765.0, "## Metrics\n\nChart showing performance"),
+    ]
+    output_path = tmp_path / "slides.md"
+
+    save_slides_markdown(slides, output_path, "meeting.mp4", 1200.0)
+
+    assert output_path.exists()
+    content = output_path.read_text()
+    assert "---" in content  # YAML front matter
+    assert "title: Presentation Slides" in content
+    assert "source: meeting.mp4" in content
+    assert "## Slide 1 @ 00:00:00" in content
+    assert "## Slide 2 @ 00:05:00" in content
+    assert "## Slide 3 @ 00:12:45" in content
+
+
+def test_format_timestamp():
+    """Format seconds as HH:MM:SS."""
+    assert format_timestamp(0.0) == "00:00:00"
+    assert format_timestamp(61.0) == "00:01:01"
+    assert format_timestamp(3661.0) == "01:01:01"
+    assert format_timestamp(765.0) == "00:12:45"
