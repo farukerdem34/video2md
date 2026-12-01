@@ -22,3 +22,6 @@ __pycache__/
 *.tex
 node_modules/
 package-lock.json
+
+# Git worktrees
+.worktrees/
