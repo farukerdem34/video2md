@@ -1,3 +1,4 @@
+import io
 import os
 import shutil
 import struct
@@ -257,3 +258,74 @@ def test_helper_actually_compiles(tmp_path, monkeypatch):
     monkeypatch.setattr(live, "CACHE_DIR", tmp_path)
     binary = live.ensure_helper()
     assert binary.exists() and os.access(binary, os.X_OK)
+
+
+class _FakeProc:
+    def __init__(self, tmp_path, returncode):
+        empty = tmp_path / "pcm-empty.bin"
+        empty.write_bytes(b"")
+        self.stdout = open(empty, "rb")
+        self.stderr = io.BytesIO(b"")
+        self.returncode = returncode
+        self.terminated = False
+
+    def terminate(self):
+        self.terminated = True
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+    def kill(self):
+        pass
+
+
+def _prep_live(monkeypatch, tmp_path, returncode, loop=None):
+    proc = _FakeProc(tmp_path, returncode)
+    monkeypatch.setattr(live.sys, "platform", "darwin")
+    monkeypatch.setattr(live, "ensure_helper", lambda: Path("/bin/true"))
+    monkeypatch.setattr(live, "_load_model", lambda *args: object())
+    monkeypatch.setattr(live, "spawn_helper", lambda binary: proc)
+    if loop is not None:
+        monkeypatch.setattr(live, "_run_loop", loop)
+    return proc
+
+
+def test_live_main_permission_denied_exits_2_without_file(monkeypatch, tmp_path):
+    proc = _prep_live(monkeypatch, tmp_path, returncode=2)
+    rc = live.live_main(["--out", str(tmp_path / "t.md")])
+    assert rc == 2
+    assert proc.terminated
+    assert not (tmp_path / "t.md").exists()
+
+
+def test_live_main_helper_failure_writes_footer_and_exits_1(monkeypatch, tmp_path):
+    def fake_loop(model, reader, writer, *, started, **kwargs):
+        writer.ensure_session(started)
+        writer.segment(0, "merhaba")
+
+    _prep_live(monkeypatch, tmp_path, returncode=1, loop=fake_loop)
+    rc = live.live_main(["--out", str(tmp_path / "t.md")])
+    assert rc == 1
+    text = (tmp_path / "t.md").read_text()
+    assert "merhaba" in text
+    assert "capture stopped: helper exited 1" in text
+
+
+def test_live_main_stop_writes_clean_footer_and_exits_0(monkeypatch, tmp_path):
+    def fake_loop(model, reader, writer, *, started, stop, **kwargs):
+        writer.ensure_session(started)
+        writer.segment(0, "merhaba")
+        stop.set()
+
+    _prep_live(monkeypatch, tmp_path, returncode=0, loop=fake_loop)
+    rc = live.live_main(["--out", str(tmp_path / "t.md")])
+    assert rc == 0
+    text = (tmp_path / "t.md").read_text()
+    assert "session ended" in text
+    assert "capture stopped" not in text
+
+
+def test_helper_uses_a_serial_queue_for_audio():
+    source = Path(live._HELPER_SOURCE).read_text()
+    assert "DispatchQueue(label:" in source
+    assert "sampleHandlerQueue: audioQueue" in source

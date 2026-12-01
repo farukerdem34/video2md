@@ -110,9 +110,10 @@ func startCapture() async throws {
     config.minimumFrameInterval = CMTime(value: 1, timescale: 1)
     config.showsCursor = false
 
+    let audioQueue = DispatchQueue(label: "video2md.sck.audio")
     let output = AudioOutput()
     let stream = SCStream(filter: filter, configuration: config, delegate: output)
-    try stream.addStreamOutput(output, type: .audio, sampleHandlerQueue: .global(qos: .userInitiated))
+    try stream.addStreamOutput(output, type: .audio, sampleHandlerQueue: audioQueue)
     try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: .global(qos: .utility))
     try await stream.startCapture()
 
