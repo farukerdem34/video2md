@@ -1,4 +1,5 @@
 import os
+import shutil
 import struct
 import sys
 import threading
@@ -10,6 +11,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+import video2md.live as live
 from video2md.live import (
     PcmReader,
     TranscriptWriter,
@@ -202,3 +204,56 @@ def test_dispatch_runs_live(monkeypatch):
         entry.main()
     assert exc.value.code == 7
     assert seen["argv"] == ["--out", "x.md"]
+
+
+def test_ensure_helper_requires_swiftc(monkeypatch, tmp_path):
+    monkeypatch.setattr(live, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(live.shutil, "which", lambda _: None)
+    with pytest.raises(RuntimeError, match="xcode-select"):
+        live.ensure_helper()
+
+
+def test_ensure_helper_compiles_once_and_reuses(monkeypatch, tmp_path):
+    monkeypatch.setattr(live, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(live.shutil, "which", lambda _: "/usr/bin/swiftc")
+    builds = []
+
+    def fake_run(cmd, **kwargs):
+        builds.append(cmd)
+        out = cmd[cmd.index("-o") + 1]
+        Path(out).write_bytes(b"#!/bin/sh\n")
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(live.subprocess, "run", fake_run)
+    first = live.ensure_helper()
+    second = live.ensure_helper()
+    assert first == second and first.exists() and os.access(first, os.X_OK)
+    assert len(builds) == 1
+
+
+def test_ensure_helper_surfaces_compile_error(monkeypatch, tmp_path):
+    monkeypatch.setattr(live, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(live.shutil, "which", lambda _: "/usr/bin/swiftc")
+
+    def bad_run(cmd, **kwargs):
+        raise live.subprocess.CalledProcessError(1, cmd, stderr="boom")
+
+    monkeypatch.setattr(live.subprocess, "run", bad_run)
+    with pytest.raises(RuntimeError, match="boom"):
+        live.ensure_helper()
+
+
+def test_map_exit_codes():
+    assert live._map_exit(0, stopped=True) == 0
+    assert live._map_exit(2, stopped=False) == 2
+    assert live._map_exit(1, stopped=False) == 1
+
+
+@pytest.mark.skipif(
+    sys.platform != "darwin" or shutil.which("swiftc") is None,
+    reason="needs macOS + Xcode CLT",
+)
+def test_helper_actually_compiles(tmp_path, monkeypatch):
+    monkeypatch.setattr(live, "CACHE_DIR", tmp_path)
+    binary = live.ensure_helper()
+    assert binary.exists() and os.access(binary, os.X_OK)

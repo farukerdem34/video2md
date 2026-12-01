@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
+import platform
+import shutil
+import signal
+import subprocess
 import sys
 import threading
 from datetime import datetime
 from pathlib import Path
 
 import numpy as np
+
+from .cache import CACHE_DIR
 
 SAMPLE_RATE = 16000
 _NO_SPEECH_THRESHOLD = 0.6
@@ -98,7 +105,10 @@ class PcmReader:
     def _run(self) -> None:
         tail = b""
         while True:
-            chunk = os.read(self._fd, 65536)
+            try:
+                chunk = os.read(self._fd, 65536)
+            except OSError:
+                break
             if not chunk:
                 break
             data = tail + chunk
@@ -272,10 +282,149 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+_HELPER_SOURCE = Path(__file__).parent / "helpers" / "sck_audio.swift"
+
+
+def ensure_helper() -> Path:
+    source = _HELPER_SOURCE
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()[:12]
+    binary = CACHE_DIR / f"sck-audio-{digest}"
+    if binary.is_file() and os.access(binary, os.X_OK):
+        return binary
+
+    swiftc = shutil.which("swiftc")
+    if not swiftc:
+        raise RuntimeError(
+            "swiftc not found. Install Xcode Command Line Tools: xcode-select --install"
+        )
+
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = binary.with_name(f"{binary.name}.tmp.{os.getpid()}")
+    cmd = [
+        swiftc,
+        "-O",
+        "-target",
+        f"{platform.machine()}-apple-macos13.0",
+        "-o",
+        str(tmp),
+        str(source),
+    ]
+    try:
+        subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=True)
+    except subprocess.CalledProcessError as exc:
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError((exc.stderr or str(exc)).strip()) from exc
+    os.replace(tmp, binary)
+    binary.chmod(0o755)
+    return binary
+
+
+def _load_model(model_size: str, device: str, compute_type: str):
+    from faster_whisper import WhisperModel
+
+    try:
+        return WhisperModel(model_size, device=device, compute_type=compute_type)
+    except Exception:
+        if device not in ("auto", "mps"):
+            raise
+        print(f"device {device!r} unavailable; falling back to cpu/int8", file=sys.stderr)
+        return WhisperModel(model_size, device="cpu", compute_type="int8")
+
+
+def spawn_helper(binary: Path) -> subprocess.Popen:
+    return subprocess.Popen(
+        [str(binary)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0
+    )
+
+
+def _pump_stderr(proc) -> None:
+    def forward() -> None:
+        if proc.stderr is None:
+            return
+        for line in iter(proc.stderr.readline, b""):
+            sys.stderr.write(line.decode("utf-8", "replace"))
+            sys.stderr.flush()
+
+    threading.Thread(target=forward, daemon=True).start()
+
+
+def _map_exit(helper_returncode: int, stopped: bool) -> int:
+    if stopped:
+        return 0
+    if helper_returncode == 2:
+        return 2
+    return 1
+
+
 def live_main(argv: list[str] | None = None) -> int:
     parser = build_parser()
-    parser.parse_args(argv)
+    args = parser.parse_args(argv)
     if sys.platform != "darwin":
         parser.error("video2md live requires macOS")
-    return 0
+
+    language = None if args.language == "auto" else args.language
+
+    try:
+        binary = ensure_helper()
+    except KeyboardInterrupt:
+        return 130
+    except Exception as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+    try:
+        model = _load_model(args.model, args.device, args.compute_type)
+    except KeyboardInterrupt:
+        return 130
+    except Exception as exc:
+        print(f"failed to load model {args.model!r}: {exc}", file=sys.stderr)
+        return 1
+
+    started = datetime.now().astimezone()
+    stop = threading.Event()
+
+    def on_signal(_signum, _frame) -> None:
+        stop.set()
+
+    previous = {sig: signal.signal(sig, on_signal) for sig in (signal.SIGINT, signal.SIGTERM)}
+
+    try:
+        proc = spawn_helper(binary)
+    except OSError as exc:
+        print(f"failed to start capture helper: {exc}", file=sys.stderr)
+        return 1
+
+    writer = TranscriptWriter(args.out.expanduser())
+    reader = None
+    reason = None
+    try:
+        _pump_stderr(proc)
+        assert proc.stdout is not None
+        reader = PcmReader(proc.stdout.fileno())
+        reader.start()
+        _run_loop(
+            model,
+            reader,
+            writer,
+            started=started,
+            language=language,
+            window_seconds=args.window,
+            overlap_seconds=args.overlap,
+            stop=stop,
+        )
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        if reader is not None and not stop.is_set():
+            reason = f"helper exited {proc.returncode}"
+        writer.footer(reader.total_seconds() if reader else 0.0, reason)
+        writer.close()
+
+    return _map_exit(proc.returncode, stop.is_set())
 
