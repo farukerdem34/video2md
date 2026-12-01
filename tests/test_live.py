@@ -1,6 +1,12 @@
+import os
+import struct
+import time
 from datetime import datetime, timezone
 
-from video2md.live import TranscriptWriter, format_timestamp
+import numpy as np
+import pytest
+
+from video2md.live import PcmReader, TranscriptWriter, format_timestamp
 
 
 def test_format_timestamp():
@@ -39,3 +45,40 @@ def test_writer_footer_without_session_creates_nothing(tmp_path):
     w.footer(1.0)
     w.close()
     assert not p.exists()
+
+
+def _open_reader(tmp_path, data: bytes, **kwargs):
+    path = tmp_path / "pcm.bin"
+    path.write_bytes(data)
+    fd = os.open(path, os.O_RDONLY)
+    reader = PcmReader(fd, **kwargs)
+    reader.start()
+    return reader
+
+
+def _wait_eof(reader):
+    for _ in range(200):
+        if reader.eof:
+            return
+        time.sleep(0.01)
+    raise AssertionError("reader did not reach EOF")
+
+
+def test_pcm_reader_handles_partial_frame_and_timestamps(tmp_path):
+    reader = _open_reader(tmp_path, struct.pack("<ff", 0.5, -0.5) + b"\x00")
+    _wait_eof(reader)
+    assert reader.available() == 2
+    np.testing.assert_allclose(reader.peek_all(), [0.5, -0.5], atol=1e-6)
+    assert reader.start_seconds == 0.0
+    reader.consume(1)
+    assert reader.available() == 1
+    assert reader.start_seconds == pytest.approx(1 / 16000)
+    assert reader.total_seconds() == pytest.approx(2 / 16000)
+
+
+def test_pcm_reader_drops_oldest_when_buffer_exceeds_max(tmp_path):
+    data = np.zeros(16000 * 2, dtype="<f4").tobytes()
+    reader = _open_reader(tmp_path, data, max_seconds=1.0)
+    _wait_eof(reader)
+    assert reader.available() <= 16000
+    assert reader.start_seconds > 0
