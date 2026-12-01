@@ -7,11 +7,16 @@ from mcp.server.mcpserver import MCPServer
 from . import __version__
 from .backends.registry import available_backends, create_backend
 from .cache import clear as _cache_clear
+from .frames import extract_frames as _extract_frames
+from .frames import detect_slide_changes as _detect_slide_changes
 from .jobs import cancel as _cancel_job
 from .jobs import status as _job_status
 from .jobs import submit as _submit_job
 from .media import extract_audio as _extract_audio
 from .media import get_media_info as _get_media_info
+from .slides import process_slides as _process_slides
+from .slides import save_slides_markdown as _save_slides_markdown
+from .slides import format_timestamp as _format_timestamp
 from .templates import get_template as _get_template
 from .transcribe import transcribe as _transcribe
 
@@ -244,6 +249,83 @@ def transcribe(
         hallucination_silence_threshold=hallucination_silence_threshold,
         hotwords=hotwords,
     )
+
+
+@mcp.tool()
+def extract_frames(file_path: str, interval: float = 2.0) -> dict:
+    """Extract frames from video at regular intervals.
+
+    Args:
+        file_path: Path to video file
+        interval: Seconds between frames (default: 2.0)
+
+    Returns:
+        Dict with frames list and metadata
+    """
+    frames = _extract_frames(file_path, interval=interval)
+    return {
+        "frames": [{"path": str(path), "timestamp": ts} for path, ts in frames],
+        "count": len(frames),
+    }
+
+
+@mcp.tool()
+def detect_slides(file_path: str, threshold: float = 0.10) -> dict:
+    """Extract frames and detect slide changes.
+
+    Args:
+        file_path: Path to video file
+        threshold: Slide change detection threshold (default: 0.10)
+
+    Returns:
+        Dict with changed frames list and metadata
+    """
+    frames = _extract_frames(file_path)
+    changed = _detect_slide_changes(frames, threshold)
+    return {
+        "frames": [{"path": str(path), "timestamp": ts} for path, ts in changed],
+        "count": len(changed),
+    }
+
+
+@mcp.tool()
+def process_slides(
+    file_path: str,
+    output_path: str | None = None,
+    interval: float = 2.0,
+    threshold: float = 0.10,
+) -> dict:
+    """Full pipeline: extract frames, detect changes, convert to markdown.
+
+    Args:
+        file_path: Path to video file
+        output_path: Path to output slides.md (default: auto-generated)
+        interval: Seconds between frame extraction (default: 2.0)
+        threshold: Slide change detection threshold (default: 0.10)
+
+    Returns:
+        Dict with slides content and metadata
+    """
+    slides = _process_slides(file_path, interval=interval, threshold=threshold)
+    info = _get_media_info(file_path)
+
+    if output_path:
+        _save_slides_markdown(slides, output_path, info["filename"], info["duration_seconds"])
+        return {
+            "output_path": output_path,
+            "slide_count": len(slides),
+            "duration": info["duration_seconds"],
+        }
+    else:
+        content = "\n\n---\n\n".join([
+            f"## Slide {i+1} @ {_format_timestamp(ts)}\n\n{md}"
+            for i, (ts, md) in enumerate(slides)
+        ])
+        return {
+            "content": content,
+            "slide_count": len(slides),
+            "duration": info["duration_seconds"],
+        }
 
 
 def main() -> None:
