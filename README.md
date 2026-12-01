@@ -63,6 +63,17 @@ On-demand notes: run the recorder in the background, then ask your agent to "upd
 appends to the notes file without clobbering existing content. In Claude Code,
 `/video2md:live [transcript.md] [notes.md]` starts a session.
 
+## Contributing
+
+Issues and PRs welcome at [github.com/farukerdem34/video2md](https://github.com/farukerdem34/video2md).
+
+```bash
+git clone https://github.com/farukerdem34/video2md.git
+cd video2md
+uv sync --all-extras
+uv run pytest
+```
+
 ## Documentation
 
 - English detailed guide: [docs/guide.md](docs/guide.md)

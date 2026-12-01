@@ -63,6 +63,17 @@ dosyasına Obsidian callout'ları ile güncelle" isteyin. `live-notes` skill'i y
 satırlarını okur ve mevcut notları ezmeden dosyaya ekler. Claude Code'da
 `/video2md:live [transcript.md] [notes.md]` bir oturum başlatır.
 
+## Katkıda bulunma
+
+Sorun bildirimleri ve PR'ler için [github.com/farukerdem34/video2md](https://github.com/farukerdem34/video2md).
+
+```bash
+git clone https://github.com/farukerdem34/video2md.git
+cd video2md
+uv sync --all-extras
+uv run pytest
+```
+
 ## Belgeler
 
 - İngilizce detaylı rehber: [docs/guide.md](docs/guide.md)
