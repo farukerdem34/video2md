@@ -1,12 +1,20 @@
 import os
 import struct
+import threading
 import time
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from video2md.live import PcmReader, TranscriptWriter, format_timestamp
+from video2md.live import (
+    PcmReader,
+    TranscriptWriter,
+    _emit_segments,
+    _run_loop,
+    format_timestamp,
+)
 
 
 def test_format_timestamp():
@@ -82,3 +90,80 @@ def test_pcm_reader_drops_oldest_when_buffer_exceeds_max(tmp_path):
     _wait_eof(reader)
     assert reader.available() <= 16000
     assert reader.start_seconds > 0
+
+
+def _seg(start, end, text, no_speech=0.0):
+    return SimpleNamespace(start=start, end=end, text=text, no_speech_prob=no_speech)
+
+
+def test_emit_segments_dedupes_overlap_and_filters_silence(tmp_path):
+    w = TranscriptWriter(tmp_path / "t.md")
+    w.ensure_session(datetime(2026, 12, 1, tzinfo=timezone.utc))
+    committed = _emit_segments(
+        w, [_seg(0, 3, "a"), _seg(3, 6, "b")], offset=0.0, committed=0.0
+    )
+    assert committed == 6.0
+    committed = _emit_segments(
+        w,
+        [_seg(0, 4, "a"), _seg(4, 8, "c"), _seg(8, 9, "hmm", no_speech=0.9)],
+        offset=2.0,
+        committed=committed,
+    )
+    text = (tmp_path / "t.md").read_text()
+    assert text.count(" a") == 1
+    assert "c" in text and "hmm" not in text
+    assert committed == 10.0
+
+
+class _FakeReader:
+    def __init__(self):
+        self._buf = np.zeros(16000 * 18, dtype=np.float32)
+        self._start = 0.0
+
+    @property
+    def eof(self):
+        return self._start >= 16.0
+
+    def available(self):
+        return len(self._buf)
+
+    @property
+    def start_seconds(self):
+        return self._start
+
+    def peek(self, n):
+        return self._buf[:n].copy()
+
+    def peek_all(self):
+        return self._buf.copy()
+
+    def consume(self, n):
+        self._start += n / 16000
+        self._buf = self._buf[n:].copy()
+
+
+class _FakeModel:
+    def __init__(self):
+        self.calls = []
+
+    def transcribe(self, audio, **kwargs):
+        self.calls.append(kwargs)
+        info = SimpleNamespace(language="tr", language_probability=0.95)
+        return iter([_seg(0.0, 2.0, " merhaba ")]), info
+
+
+def test_run_loop_emits_and_pins_detected_language(tmp_path):
+    writer = TranscriptWriter(tmp_path / "t.md")
+    model = _FakeModel()
+    reader = _FakeReader()
+    _run_loop(
+        model, reader, writer,
+        started=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        language=None, window_seconds=10.0, overlap_seconds=2.0,
+        stop=threading.Event(),
+    )
+    assert "- [00:00:00] merhaba" in (tmp_path / "t.md").read_text()
+    assert model.calls[0]["language"] is None
+    assert model.calls[1]["language"] == "tr"  # pinned after >0.7 detection
+    assert model.calls[0]["vad_filter"] is True
+    assert model.calls[0]["condition_on_previous_text"] is False

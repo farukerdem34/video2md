@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 SAMPLE_RATE = 16000
+_NO_SPEECH_THRESHOLD = 0.6
 
 
 def format_timestamp(seconds: float) -> str:
@@ -169,4 +170,82 @@ class PcmReader:
     def total_seconds(self) -> float:
         with self._lock:
             return (self._start_samples + self._total) / self._sample_rate
+
+
+def _transcribe_window(model, audio: np.ndarray, language: str | None):
+    segments, info = model.transcribe(
+        audio,
+        language=language,
+        beam_size=1,
+        best_of=1,
+        temperature=0.0,
+        vad_filter=True,
+        condition_on_previous_text=False,
+        no_speech_threshold=_NO_SPEECH_THRESHOLD,
+        without_timestamps=False,
+        word_timestamps=False,
+    )
+    return (
+        list(segments),
+        getattr(info, "language", None),
+        getattr(info, "language_probability", None),
+    )
+
+
+def _emit_segments(writer: TranscriptWriter, segments, *, offset: float, committed: float) -> float:
+    # shortcut: segment-level overlap dedupe can drop a word at a seam;
+    # word timestamps would fix it.
+    for seg in segments:
+        text = " ".join((seg.text or "").split())
+        if not text:
+            continue
+        if getattr(seg, "no_speech_prob", 0.0) > _NO_SPEECH_THRESHOLD:
+            continue
+        start = offset + float(seg.start)
+        end = offset + float(seg.end)
+        if start < committed - 1e-3:
+            continue
+        writer.segment(start, text)
+        committed = max(committed, end)
+    return committed
+
+
+def _run_loop(
+    model,
+    reader,
+    writer: TranscriptWriter,
+    *,
+    started,
+    language: str | None,
+    window_seconds: float,
+    overlap_seconds: float,
+    stop: threading.Event,
+) -> None:
+    window = int(window_seconds * SAMPLE_RATE)
+    advance = int((window_seconds - overlap_seconds) * SAMPLE_RATE)
+    committed = 0.0
+    pinned = language
+
+    while not stop.is_set():
+        if reader.available() < window:
+            if reader.eof:
+                break
+            stop.wait(0.05)
+            continue
+        offset = reader.start_seconds
+        segments, detected, probability = _transcribe_window(model, reader.peek(window), pinned)
+        if pinned is None and segments and detected and (probability or 0.0) >= 0.7:
+            pinned = detected
+        if segments and not writer.is_open:
+            writer.ensure_session(started)
+        committed = _emit_segments(writer, segments, offset=offset, committed=committed)
+        reader.consume(advance)
+
+    tail = reader.peek_all()
+    if tail.size >= SAMPLE_RATE // 2:
+        offset = reader.start_seconds
+        segments, _detected, _probability = _transcribe_window(model, tail, pinned)
+        if segments and not writer.is_open:
+            writer.ensure_session(started)
+        _emit_segments(writer, segments, offset=offset, committed=committed)
 
