@@ -1,8 +1,10 @@
 import os
 import struct
+import sys
 import threading
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -13,6 +15,7 @@ from video2md.live import (
     TranscriptWriter,
     _emit_segments,
     _run_loop,
+    build_parser,
     format_timestamp,
 )
 
@@ -167,3 +170,35 @@ def test_run_loop_emits_and_pins_detected_language(tmp_path):
     assert model.calls[1]["language"] == "tr"  # pinned after >0.7 detection
     assert model.calls[0]["vad_filter"] is True
     assert model.calls[0]["condition_on_previous_text"] is False
+
+
+def test_parser_defaults():
+    a = build_parser().parse_args([])
+    assert a.out == Path("transcript.md")
+    assert a.model == "small"
+    assert a.language == "tr"
+    assert a.window == 10.0 and a.overlap == 2.0
+    assert a.device == "cpu" and a.compute_type == "int8"
+
+
+def test_parser_rejects_overlap_not_smaller_than_window():
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["--window", "10", "--overlap", "10"])
+
+
+def test_dispatch_runs_live(monkeypatch):
+    import video2md.__main__ as entry
+    import video2md.live as live
+
+    seen = {}
+
+    def fake_live_main(argv):
+        seen["argv"] = argv
+        return 7
+
+    monkeypatch.setattr(live, "live_main", fake_live_main)
+    monkeypatch.setattr(sys, "argv", ["video2md", "live", "--out", "x.md"])
+    with pytest.raises(SystemExit) as exc:
+        entry.main()
+    assert exc.value.code == 7
+    assert seen["argv"] == ["--out", "x.md"]

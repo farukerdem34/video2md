@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import os
 import sys
 import threading
@@ -248,4 +249,33 @@ def _run_loop(
         if segments and not writer.is_open:
             writer.ensure_session(started)
         _emit_segments(writer, segments, offset=offset, committed=committed)
+
+
+class _LiveParser(argparse.ArgumentParser):
+    def parse_args(self, *args, **kwargs):
+        ns = super().parse_args(*args, **kwargs)
+        assert ns is not None
+        if ns.window < 1 or not (0 <= ns.overlap < ns.window):
+            self.error("--window must be >= 1 and 0 <= --overlap < --window")
+        return ns
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = _LiveParser(prog="video2md live", description="Live system-audio transcription (macOS).")
+    parser.add_argument("--out", type=Path, default=Path("transcript.md"), help="Transcript markdown output path.")
+    parser.add_argument("--model", default=os.environ.get("VIDEO2MD_MODEL", "small"), help="faster-whisper model size.")
+    parser.add_argument("--language", default="tr", help="ISO language code, or 'auto' to detect.")
+    parser.add_argument("--window", type=float, default=10.0, help="Transcription window in seconds.")
+    parser.add_argument("--overlap", type=float, default=2.0, help="Overlap between windows in seconds.")
+    parser.add_argument("--device", default="cpu", help="cpu or mps.")
+    parser.add_argument("--compute-type", default="int8", help="ctranslate2 compute type.")
+    return parser
+
+
+def live_main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    parser.parse_args(argv)
+    if sys.platform != "darwin":
+        parser.error("video2md live requires macOS")
+    return 0
 
