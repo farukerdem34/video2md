@@ -58,6 +58,19 @@ uv run video2md live --out transcript.md --language tr --model small
 The first run compiles a small ScreenCaptureKit helper (~10–30 s) and may download the model
 (~500 MB). Press Ctrl-C to stop; the transcript ends with a session footer.
 
+To capture only one app or window, add a selector:
+
+```bash
+uv run video2md live --app Zoom --out transcript.md
+uv run video2md live --app "Brave Browser" --app Slack --out transcript.md
+uv run video2md live --window-title "Standup" --out transcript.md
+```
+
+`--app` is repeatable and matches an app's name, bundle id, or a case-insensitive substring;
+`--window-title` matches exactly one on-screen window by substring. They are mutually exclusive;
+with neither, all system audio is captured. No match or an ambiguous window lists candidates and
+exits 1. Filtered capture is app-level audio, not a per-window isolation guarantee.
+
 On-demand notes: run the recorder in the background, then ask your agent to "update notes to
 `notes.md` using Obsidian callouts". The `live-notes` skill reads only new transcript lines and
 appends to the notes file without clobbering existing content. In Claude Code,

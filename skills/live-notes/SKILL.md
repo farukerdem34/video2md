@@ -20,6 +20,9 @@ uvx --from git+https://github.com/farukerdem34/video2md video2md live --out ./tr
   the PID; do not block waiting for it.
 - Transcript path: the user's `--out` if given, else `./transcript.md`. Notes path: the user's file,
   else `./notes.md`. Confirm both paths before starting.
+- To limit capture, add `--app <name>` (repeatable; name, bundle id, or substring) or
+  `--window-title <text>` (one on-screen window). They are mutually exclusive; with neither, all
+  system audio is captured. A non-matching selector exits 1 and lists candidates on stderr.
 - The first run compiles the Swift helper (~10–30 s) and may download the `small` model (~500 MB)
   before capture begins. Tell the user.
 - Requires macOS 13+, Xcode Command Line Tools, and Screen Recording permission.

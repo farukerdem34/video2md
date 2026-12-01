@@ -31,6 +31,32 @@ func writeAll(_ pointer: UnsafeRawPointer, _ count: Int) -> Bool {
     return true
 }
 
+struct CaptureSelector {
+    var apps: [String] = []
+    var windowTitle: String?
+}
+
+func parseArguments() -> CaptureSelector {
+    var selector = CaptureSelector()
+    for argument in CommandLine.arguments.dropFirst() {
+        if argument.hasPrefix("--app=") {
+            let value = String(argument.dropFirst("--app=".count))
+            if value.isEmpty { fail("--app requires a value", 1) }
+            selector.apps.append(value)
+        } else if argument.hasPrefix("--window-title=") {
+            let value = String(argument.dropFirst("--window-title=".count))
+            if value.isEmpty { fail("--window-title requires a value", 1) }
+            selector.windowTitle = value
+        } else {
+            fail("unknown argument: \(argument)", 1)
+        }
+    }
+    if !selector.apps.isEmpty && selector.windowTitle != nil {
+        fail("--app and --window-title are mutually exclusive", 1)
+    }
+    return selector
+}
+
 final class AudioOutput: NSObject, SCStreamOutput, SCStreamDelegate {
     private var checkedFormat = false
 
@@ -91,15 +117,100 @@ final class AudioOutput: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 }
 
-func startCapture() async throws {
-    let content = try await SCShareableContent.current
+func mainDisplay(in content: SCShareableContent) -> SCDisplay {
     guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() })
         ?? content.displays.first
     else {
         fail("no display available to capture", 1)
     }
+    return display
+}
 
-    let filter = SCContentFilter(display: display, excludingWindows: [])
+func resolveApplications(
+    _ tokens: [String],
+    in content: SCShareableContent
+) -> [SCRunningApplication] {
+    var resolved: [SCRunningApplication] = []
+    var seen = Set<pid_t>()
+    for token in tokens {
+        let needle = token.lowercased()
+        let exact = content.applications.filter {
+            $0.applicationName.lowercased() == needle
+                || $0.bundleIdentifier.lowercased() == needle
+        }
+        let matches = exact.isEmpty
+            ? content.applications.filter {
+                $0.applicationName.lowercased().contains(needle)
+                    || $0.bundleIdentifier.lowercased().contains(needle)
+            }
+            : exact
+        if matches.isEmpty {
+            let available = content.applications
+                .map { "  \($0.applicationName) (\($0.bundleIdentifier))" }
+                .sorted()
+                .joined(separator: "\n")
+            fail(
+                "no running application matches '\(token)'. "
+                    + "Available applications:\n\(available)",
+                1
+            )
+        }
+        for application in matches where seen.insert(application.processID).inserted {
+            resolved.append(application)
+        }
+    }
+    return resolved
+}
+
+func resolveWindow(_ title: String, in content: SCShareableContent) -> SCWindow {
+    let needle = title.lowercased()
+    func text(of window: SCWindow) -> String { window.title ?? "" }
+
+    let onScreen = content.windows.filter {
+        $0.isOnScreen && !text(of: $0).isEmpty
+    }
+    let matches = onScreen.filter {
+        text(of: $0).lowercased().contains(needle)
+    }
+    if matches.count == 1 { return matches[0] }
+
+    let candidates = matches.isEmpty ? onScreen : matches
+    let listing = candidates.isEmpty
+        ? "  (no on-screen windows with titles)"
+        : candidates.map {
+            let owner = $0.owningApplication?.applicationName ?? "?"
+            return "  \(text(of: $0)) -- \(owner)"
+        }.sorted().joined(separator: "\n")
+    let reason = matches.isEmpty
+        ? "no on-screen window matches"
+        : "more than one on-screen window matches"
+    fail("\(reason) '\(title)'. Candidates:\n\(listing)", 1)
+}
+
+func makeFilter(
+    for selector: CaptureSelector,
+    in content: SCShareableContent
+) -> SCContentFilter {
+    if let title = selector.windowTitle {
+        return SCContentFilter(desktopIndependentWindow: resolveWindow(title, in: content))
+    }
+    if !selector.apps.isEmpty {
+        let applications = resolveApplications(selector.apps, in: content)
+        // shortcut: app capture is anchored to the main display; if SCK delivers
+        // no audio for apps living only on a secondary display, pick the display
+        // whose frame intersects the app's largest on-screen window.
+        return SCContentFilter(
+            display: mainDisplay(in: content),
+            including: applications,
+            exceptingWindows: []
+        )
+    }
+    return SCContentFilter(display: mainDisplay(in: content), excludingWindows: [])
+}
+
+func startCapture(_ selector: CaptureSelector) async throws {
+    let content = try await SCShareableContent.current
+    let filter = makeFilter(for: selector, in: content)
     let config = SCStreamConfiguration()
     config.capturesAudio = true
     config.sampleRate = sampleRate
@@ -133,9 +244,10 @@ for sig in [SIGINT, SIGTERM] {
     signalSources.append(source)
 }
 
+let selector = parseArguments()
 Task {
     do {
-        try await startCapture()
+        try await startCapture(selector)
     } catch {
         let error = error as NSError
         if error.domain == SCStreamErrorDomain && error.code == -3801 {

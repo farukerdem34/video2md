@@ -265,6 +265,13 @@ class _LiveParser(argparse.ArgumentParser):
     def parse_args(self, *args, **kwargs):
         ns = super().parse_args(*args, **kwargs)
         assert ns is not None
+        ns.app = [value.strip() for value in ns.app]
+        if any(not value for value in ns.app):
+            self.error("--app values must not be empty")
+        if ns.window_title is not None:
+            ns.window_title = ns.window_title.strip()
+            if not ns.window_title:
+                self.error("--window-title must not be empty")
         if ns.window < 1 or not (0 <= ns.overlap < ns.window):
             self.error("--window must be >= 1 and 0 <= --overlap < --window")
         return ns
@@ -279,6 +286,19 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--overlap", type=float, default=2.0, help="Overlap between windows in seconds.")
     parser.add_argument("--device", default="cpu", help="cpu or mps.")
     parser.add_argument("--compute-type", default="int8", help="ctranslate2 compute type.")
+    selectors = parser.add_mutually_exclusive_group()
+    selectors.add_argument(
+        "--app",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="Capture only this running app (repeatable; name, bundle id, or substring).",
+    )
+    selectors.add_argument(
+        "--window-title",
+        metavar="TITLE",
+        help="Capture one on-screen window whose title contains TITLE (case-insensitive).",
+    )
     return parser
 
 
@@ -331,9 +351,19 @@ def _load_model(model_size: str, device: str, compute_type: str):
         return WhisperModel(model_size, device="cpu", compute_type="int8")
 
 
-def spawn_helper(binary: Path) -> subprocess.Popen:
+def spawn_helper(
+    binary: Path,
+    *,
+    apps: list[str] | None = None,
+    window_title: str | None = None,
+) -> subprocess.Popen:
+    argv = [str(binary)]
+    for app in apps or ():
+        argv.append(f"--app={app}")
+    if window_title is not None:
+        argv.append(f"--window-title={window_title}")
     return subprocess.Popen(
-        [str(binary)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0
+        argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0
     )
 
 
@@ -389,7 +419,7 @@ def live_main(argv: list[str] | None = None) -> int:
     previous = {sig: signal.signal(sig, on_signal) for sig in (signal.SIGINT, signal.SIGTERM)}
 
     try:
-        proc = spawn_helper(binary)
+        proc = spawn_helper(binary, apps=args.app, window_title=args.window_title)
     except OSError as exc:
         print(f"failed to start capture helper: {exc}", file=sys.stderr)
         return 1

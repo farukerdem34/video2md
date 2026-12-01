@@ -142,6 +142,14 @@ Seçenekler:
 | `--overlap` | `2` | Pencereler arası örtüşme, saniye |
 | `--device` | `cpu` | `cpu` veya `mps` (Metal deneysel; varsayılan CPU int8) |
 | `--compute-type` | `int8` | ctranslate2 hesaplama türü |
+| `--app` | yok | Yalnızca bu çalışan uygulamayı yakala (tekrarlanabilir; ad, paket kimliği veya alt dize) |
+| `--window-title` | yok | Başlığı TITLE içeren tek bir ekrandaki pencereyi yakala (büyük/küçük harf duyarsız) |
+
+`--app` ve `--window-title` birbirini dışlar; hiçbiri verilmezse tüm sistem sesi yakalanır.
+Uygulama eşleşmesi önce büyük/küçük harf duyarsız tam, sonra alt dize eşleşmesidir ve yardımcı
+süreçleri bilerek kapsar. Eşleşme yoksa veya bir pencere başlığı sıfır/birden çok pencereyle
+eşleşirse adaylar stderr'e yazılır ve 1 ile çıkılır. Filtreli yakalama uygulama düzeyinde sestir;
+pencere filtresi yalnızca o pencerenin sesini garanti etmez.
 
 Transkript biçimi (yalnızca ekleme; her çalıştırma yeni bir oturum ekler):
 

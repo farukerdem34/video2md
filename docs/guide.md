@@ -141,6 +141,14 @@ Options:
 | `--overlap` | `2` | Overlap between windows, seconds |
 | `--device` | `cpu` | `cpu` or `mps` (Metal is experimental; CPU int8 is the default) |
 | `--compute-type` | `int8` | ctranslate2 compute type |
+| `--app` | none | Capture only this running app (repeatable; name, bundle id, or substring) |
+| `--window-title` | none | Capture one on-screen window whose title contains TITLE (case-insensitive) |
+
+`--app` and `--window-title` are mutually exclusive; with neither, all system audio is captured.
+App matching is case-insensitive exact first, then substring, and includes helper processes
+intentionally. A selector that matches nothing, or a window title that matches zero or several
+windows, lists candidates on stderr and exits 1. Filtered capture is app-level audio; a window
+filter does not guarantee window-only audio.
 
 Transcript format (append-only; each run adds a new session):
 

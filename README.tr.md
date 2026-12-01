@@ -58,6 +58,20 @@ uv run video2md live --out transcript.md --language tr --model small
 İlk çalıştırma küçük bir ScreenCaptureKit yardımcısını derler (~10–30 sn) ve modeli indirebilir
 (~500 MB). Durdurmak için Ctrl-C; transkript bir oturum kapanış satırıyla biter.
 
+Yakalamayı tek bir uygulama veya pencereyle sınırlamak için seçici ekleyin:
+
+```bash
+uv run video2md live --app Zoom --out transcript.md
+uv run video2md live --app "Brave Browser" --app Slack --out transcript.md
+uv run video2md live --window-title "Standup" --out transcript.md
+```
+
+`--app` tekrarlanabilir; uygulama adı, paket kimliği veya büyük/küçük harf duyarsız alt dize ile
+eşleşir. `--window-title` ekrandaki tek bir pencereyi alt dizeyle eşler. İkisi birbirini dışlar;
+hiçbiri verilmezse tüm sistem sesi yakalanır. Eşleşme yoksa veya pencere belirsizse adaylar
+listelenir ve 1 ile çıkılır. Filtreli yakalama uygulama düzeyinde sestir; pencere başına izolasyon
+garantisi değildir.
+
 İsteğe bağlı notlar: kaydediciyi arka planda çalıştırın, sonra ajanınızdan "notları `notes.md`
 dosyasına Obsidian callout'ları ile güncelle" isteyin. `live-notes` skill'i yalnızca yeni transkript
 satırlarını okur ve mevcut notları ezmeden dosyaya ekler. Claude Code'da

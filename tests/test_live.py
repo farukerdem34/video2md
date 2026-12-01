@@ -182,11 +182,30 @@ def test_parser_defaults():
     assert a.language == "tr"
     assert a.window == 10.0 and a.overlap == 2.0
     assert a.device == "cpu" and a.compute_type == "int8"
+    assert a.app == [] and a.window_title is None
 
 
 def test_parser_rejects_overlap_not_smaller_than_window():
     with pytest.raises(SystemExit):
         build_parser().parse_args(["--window", "10", "--overlap", "10"])
+
+
+def test_parser_selectors_accumulate_and_strip():
+    a = build_parser().parse_args(["--app", " Zoom ", "--app", "us.zoom.xos"])
+    assert a.app == ["Zoom", "us.zoom.xos"]
+    a = build_parser().parse_args(["--window-title", " Standup "])
+    assert a.window_title == "Standup"
+
+
+def test_parser_rejects_app_with_window_title():
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["--app", "Zoom", "--window-title", "Standup"])
+
+
+@pytest.mark.parametrize("argv", [["--app", "   "], ["--window-title", "  "]])
+def test_parser_rejects_empty_selector_values(argv):
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(argv)
 
 
 def test_dispatch_runs_live(monkeypatch):
@@ -284,7 +303,7 @@ def _prep_live(monkeypatch, tmp_path, returncode, loop=None):
     monkeypatch.setattr(live.sys, "platform", "darwin")
     monkeypatch.setattr(live, "ensure_helper", lambda: Path("/bin/true"))
     monkeypatch.setattr(live, "_load_model", lambda *args: object())
-    monkeypatch.setattr(live, "spawn_helper", lambda binary: proc)
+    monkeypatch.setattr(live, "spawn_helper", lambda binary, **kwargs: proc)
     if loop is not None:
         monkeypatch.setattr(live, "_run_loop", loop)
     return proc
@@ -329,3 +348,50 @@ def test_helper_uses_a_serial_queue_for_audio():
     source = Path(live._HELPER_SOURCE).read_text()
     assert "DispatchQueue(label:" in source
     assert "sampleHandlerQueue: audioQueue" in source
+
+
+def test_spawn_helper_builds_selector_argv(monkeypatch):
+    seen = []
+
+    class Dummy:
+        pass
+
+    def fake_popen(argv, **kwargs):
+        seen.append(argv)
+        return Dummy()
+
+    monkeypatch.setattr(live.subprocess, "Popen", fake_popen)
+    live.spawn_helper(Path("/bin/helper"))
+    live.spawn_helper(Path("/bin/helper"), apps=["Zoom", "Brave Browser"])
+    live.spawn_helper(Path("/bin/helper"), window_title="Standup")
+    assert seen == [
+        ["/bin/helper"],
+        ["/bin/helper", "--app=Zoom", "--app=Brave Browser"],
+        ["/bin/helper", "--window-title=Standup"],
+    ]
+
+
+def test_live_main_forwards_selectors(monkeypatch, tmp_path):
+    proc = _prep_live(monkeypatch, tmp_path, returncode=1, loop=lambda *a, **k: None)
+    seen = {}
+
+    def fake_spawn(binary, **kwargs):
+        seen.update(kwargs)
+        return proc
+
+    monkeypatch.setattr(live, "spawn_helper", fake_spawn)
+    live.live_main(["--out", str(tmp_path / "t.md"), "--app", "Zoom", "--app", "Brave Browser"])
+    assert seen == {"apps": ["Zoom", "Brave Browser"], "window_title": None}
+    live.live_main(["--out", str(tmp_path / "t.md"), "--window-title", "Standup"])
+    assert seen == {"apps": [], "window_title": "Standup"}
+
+
+def test_helper_parses_app_and_window_selectors():
+    source = Path(live._HELPER_SOURCE).read_text()
+    assert "func parseArguments() -> CaptureSelector" in source
+    assert '"--app="' in source
+    assert '"--window-title="' in source
+    assert "desktopIndependentWindow:" in source
+    assert "including: applications" in source
+    assert "isOnScreen" in source
+    assert "mutually exclusive" in source
