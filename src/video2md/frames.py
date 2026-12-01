@@ -1,6 +1,8 @@
 import subprocess
 import hashlib
 from pathlib import Path
+from PIL import Image
+import imagehash
 from .media import _which, get_media_info
 
 
@@ -53,3 +55,46 @@ def extract_frames(
             frames.append((frame_file, timestamp))
 
     return frames
+
+
+def compute_frame_hash(frame_path: Path) -> int:
+    """Compute perceptual hash of frame."""
+    img = Image.open(frame_path)
+    return imagehash.phash(img)
+
+
+def compare_frames(hash1: int, hash2: int) -> float:
+    """Compare two perceptual hashes, return similarity score (0.0 to 1.0)."""
+    distance = hash1 - hash2
+    similarity = 1.0 - (distance / 64.0)
+    return max(0.0, min(1.0, similarity))
+
+
+def detect_slide_changes(
+    frames: list[tuple[Path, float]],
+    threshold: float = 0.10,
+) -> list[tuple[Path, float]]:
+    """Detect frames where slide content changed.
+
+    Args:
+        frames: List of (frame_path, timestamp) tuples
+        threshold: Perceptual difference threshold (0.0 to 1.0)
+
+    Returns:
+        Subset of frames where content changed significantly
+    """
+    if not frames:
+        return []
+
+    changed_frames = [frames[0]]
+    prev_hash = compute_frame_hash(frames[0][0])
+
+    for frame_path, timestamp in frames[1:]:
+        curr_hash = compute_frame_hash(frame_path)
+        similarity = compare_frames(prev_hash, curr_hash)
+
+        if similarity < (1.0 - threshold):
+            changed_frames.append((frame_path, timestamp))
+            prev_hash = curr_hash
+
+    return changed_frames
