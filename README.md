@@ -76,6 +76,25 @@ On-demand notes: run the recorder in the background, then ask your agent to "upd
 appends to the notes file without clobbering existing content. In Claude Code,
 `/video2md:live [transcript.md] [notes.md]` starts a session.
 
+## CLI (without MCP / harness)
+
+All core operations are also available directly from the terminal:
+
+```bash
+video2md info video.mp4
+video2md transcribe video.mp4 --model small --language tr -o transcript.md
+video2md extract-audio video.mp4 -o audio.wav
+video2md frames video.mp4 --interval 2
+video2md detect-slides video.mp4 --threshold 0.10
+video2md slides video.mp4 -o slides.md
+video2md backends
+video2md cache-clear
+video2md template latex -o report.tex
+```
+
+Run `video2md --help` and `video2md <command> --help` for options. With no subcommand,
+`video2md` starts the MCP stdio server (as before).
+
 ## Contributing
 
 Issues and PRs welcome at [github.com/farukerdem34/video2md](https://github.com/farukerdem34/video2md).
